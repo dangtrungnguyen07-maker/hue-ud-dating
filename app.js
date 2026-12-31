@@ -63,6 +63,50 @@ function setupAuth() {
   const emailInput = document.getElementById('auth-email');
   const authError = document.getElementById('auth-error');
   const verifyError = document.getElementById('verify-error');
+  const smtpPanel = document.getElementById('smtp-config-panel');
+  const smtpMsg = document.getElementById('smtp-save-msg');
+
+  if (IS_STATIC_HOST) {
+    document.getElementById('smtp-local-fields')?.classList.add('hidden');
+    document.getElementById('smtp-static-fields')?.classList.remove('hidden');
+  }
+
+  document.getElementById('toggle-smtp-panel-btn')?.addEventListener('click', () => {
+    smtpPanel?.classList.toggle('hidden');
+  });
+
+  document.getElementById('save-smtp-btn')?.addEventListener('click', async () => {
+    showEl(smtpMsg, false);
+    try {
+      let res;
+      if (IS_STATIC_HOST) {
+        res = await api('/api/auth/emailjs-config', {
+          method: 'POST',
+          body: JSON.stringify({
+            serviceId: document.getElementById('ejs-service-input').value.trim(),
+            templateId: document.getElementById('ejs-template-input').value.trim(),
+            publicKey: document.getElementById('ejs-key-input').value.trim(),
+          }),
+        });
+      } else {
+        res = await api('/api/auth/smtp-config', {
+          method: 'POST',
+          body: JSON.stringify({
+            user: document.getElementById('smtp-user-input').value.trim(),
+            password: document.getElementById('smtp-pass-input').value.trim(),
+          }),
+        });
+      }
+      smtpMsg.textContent = res.message;
+      smtpMsg.className = 'text-[11px] rounded-xl p-2 bg-emerald-500/20 text-emerald-200 border border-emerald-500/30';
+      showEl(smtpMsg, true);
+      updateSmtpPill(true, res.smtpUser);
+    } catch (err) {
+      smtpMsg.textContent = err.message;
+      smtpMsg.className = 'text-[11px] rounded-xl p-2 bg-rose-500/20 text-rose-200 border border-rose-500/30';
+      showEl(smtpMsg, true);
+    }
+  });
 
   document.querySelectorAll('.demo-email-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -82,7 +126,15 @@ function setupAuth() {
       });
       state.pendingEmail = res.email;
       document.getElementById('detected-uni-label').textContent = `${res.university} • ${res.college}`;
-      document.getElementById('demo-otp-code').textContent = res.demoOtp;
+      const deliveryLine = document.getElementById('otp-delivery-line');
+      const autofillBtn = document.getElementById('autofill-otp-btn');
+      if (res.emailSent) {
+        deliveryLine.innerHTML = `✉️ Đã gửi mã OTP tự động tới <strong>${res.email}</strong>. Hãy kiểm tra hộp thư (kể cả Spam)!`;
+        autofillBtn.classList.add('hidden');
+      } else {
+        deliveryLine.innerHTML = `Mã OTP Demo của bạn: <strong id="demo-otp-code" class="text-sm tracking-widest text-white">${res.demoOtp}</strong>`;
+        autofillBtn.classList.remove('hidden');
+      }
       showEl(reqForm, false);
       showEl(verifyForm, true);
     } catch (err) {
@@ -92,7 +144,8 @@ function setupAuth() {
   });
 
   document.getElementById('autofill-otp-btn').addEventListener('click', () => {
-    document.getElementById('auth-otp').value = document.getElementById('demo-otp-code').textContent;
+    const codeEl = document.getElementById('demo-otp-code');
+    if (codeEl) document.getElementById('auth-otp').value = codeEl.textContent;
   });
 
   document.getElementById('back-to-email-btn').addEventListener('click', () => {
@@ -478,6 +531,14 @@ function openProfileModal(p) {
         </ul>
       </div>
 
+      ${(p.photos && p.photos.length > 0) ? `
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Ảnh nổi bật</div>
+        <div class="grid grid-cols-3 gap-2">
+          ${p.photos.map((src) => `<img src="${src}" class="w-full h-24 rounded-xl object-cover border border-white/10" />`).join('')}
+        </div>
+      </div>` : ''}
+
       <div class="flex flex-wrap gap-1.5">
         ${p.interests.map((tag) => `<span class="px-3 py-1 rounded-full bg-white/10 text-xs text-slate-200">#${tag}</span>`).join('')}
       </div>
@@ -813,6 +874,17 @@ function renderMyProfile() {
       <div class="flex flex-wrap gap-1.5">
         ${(u.interests || []).map((i) => `<span class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-slate-300">#${i}</span>`).join('')}
       </div>
+      ${(u.photos && u.photos.length > 0) ? `
+      <div class="pt-2 border-t border-white/10">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Ảnh nổi bật của bản thân (${u.photos.length})</div>
+        <div class="grid grid-cols-3 gap-2">
+          ${u.photos.map((src) => `
+            <div class="relative group rounded-xl overflow-hidden border border-white/10 aspect-square bg-slate-900">
+              <img src="${src}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+            </div>
+          `).join('')}
+        </div>
+      </div>` : ''}
     </div>
   `;
 
@@ -827,9 +899,130 @@ function renderMyProfile() {
   document.getElementById('edit-bio').value = u.bio || '';
   document.getElementById('edit-highlights').value = (u.highlights || []).join('\n');
   document.getElementById('edit-interests').value = (u.interests || []).join(', ');
+  document.getElementById('edit-avatar-url').value = u.avatar || '';
+  renderFeaturedPhotosEditor();
+}
+
+function renderFeaturedPhotosEditor() {
+  const grid = document.getElementById('edit-featured-photos-grid');
+  if (!grid || !state.user) return;
+  const photos = state.user.photos || [];
+  if (photos.length === 0) {
+    grid.innerHTML = `<div class="col-span-3 text-xs text-slate-400 py-2">Chưa có ảnh nổi bật. Hãy tải ảnh lên hoặc thêm từ URL!</div>`;
+    return;
+  }
+  grid.innerHTML = photos
+    .map(
+      (src, idx) => `
+      <div class="relative group rounded-xl overflow-hidden border border-white/15 aspect-square bg-slate-900">
+        <img src="${src}" class="w-full h-full object-cover" />
+        <div class="absolute inset-0 bg-slate-950/70 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center gap-1.5 p-1.5">
+          <button type="button" data-set-avatar-idx="${idx}" class="w-full py-1 rounded-lg bg-violet-500/80 hover:bg-violet-500 text-[10px] font-bold text-white">Đặt Avatar</button>
+          <button type="button" data-remove-photo-idx="${idx}" class="w-full py-1 rounded-lg bg-rose-500/80 hover:bg-rose-500 text-[10px] font-bold text-white">Xóa ảnh</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  grid.querySelectorAll('[data-set-avatar-idx]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = parseInt(btn.dataset.setAvatarIdx, 10);
+      const chosen = state.user.photos[idx];
+      if (!chosen) return;
+      await updateUserMedia({ avatar: chosen });
+    });
+  });
+
+  grid.querySelectorAll('[data-remove-photo-idx]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = parseInt(btn.dataset.removePhotoIdx, 10);
+      const nextPhotos = (state.user.photos || []).filter((_, i) => i !== idx);
+      await updateUserMedia({ photos: nextPhotos });
+    });
+  });
+}
+
+function compressImageFile(file, maxSize = 640) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function updateUserMedia(patch) {
+  const res = await api('/api/profile/me', {
+    method: 'POST',
+    body: JSON.stringify(patch),
+  });
+  state.user = res.user;
+  renderMyProfile();
+  const status = document.getElementById('save-profile-status');
+  if (status) {
+    status.textContent = '✓ Đã cập nhật ảnh!';
+    setTimeout(() => (status.textContent = ''), 2500);
+  }
 }
 
 function setupProfileEditor() {
+  document.getElementById('edit-avatar-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const dataUrl = await compressImageFile(file, 512);
+    await updateUserMedia({ avatar: dataUrl });
+  });
+
+  document.getElementById('apply-avatar-url-btn')?.addEventListener('click', async () => {
+    const url = document.getElementById('edit-avatar-url')?.value.trim();
+    if (url) await updateUserMedia({ avatar: url });
+  });
+
+  document.querySelectorAll('[data-preset-avatar]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await updateUserMedia({ avatar: btn.dataset.presetAvatar });
+    });
+  });
+
+  document.getElementById('add-featured-photo-file')?.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const current = [...(state.user.photos || [])];
+    for (const f of files) {
+      if (current.length >= 6) break;
+      const dataUrl = await compressImageFile(f, 680);
+      current.push(dataUrl);
+    }
+    await updateUserMedia({ photos: current });
+    e.target.value = '';
+  });
+
+  document.getElementById('add-featured-photo-url-btn')?.addEventListener('click', async () => {
+    const input = document.getElementById('add-featured-photo-url');
+    const url = input?.value.trim();
+    if (!url) return;
+    const current = [...(state.user.photos || [])];
+    if (current.length >= 6) current.shift();
+    current.push(url);
+    input.value = '';
+    await updateUserMedia({ photos: current });
+  });
+
   document.getElementById('edit-profile-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const payload = {
@@ -873,8 +1066,21 @@ function renderAll() {
   renderEvents();
 }
 
+function updateSmtpPill(configured, user) {
+  const pill = document.getElementById('smtp-status-pill');
+  if (!pill) return;
+  if (configured) {
+    pill.textContent = `✓ Tự động (${user || 'Đã bật'})`;
+    pill.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]';
+  } else {
+    pill.textContent = 'Chưa bật';
+    pill.className = 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[10px]';
+  }
+}
+
 async function loadStateAndEnterApp() {
   const data = await api('/api/state');
+  updateSmtpPill(data.smtpConfigured, data.smtpUser);
   state.user = data.user;
   state.profiles = data.profiles;
   state.swipes = data.swipes;

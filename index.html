@@ -115,7 +115,31 @@
             Gửi mã xác thực OTP →
           </button>
 
-          <div class="pt-3 border-t border-white/10">
+          <div class="pt-3 border-t border-white/10 space-y-2">
+            <button type="button" id="toggle-smtp-panel-btn" class="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-slate-300 transition flex items-center justify-between px-3">
+              <span>✉️ Cấu hình gửi OTP tự động qua Email của bạn</span>
+              <span id="smtp-status-pill" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[10px]">Chưa bật</span>
+            </button>
+
+            <div id="smtp-config-panel" class="hidden p-3.5 rounded-2xl bg-slate-900/90 border border-white/15 space-y-2.5 text-xs">
+              <div id="smtp-local-fields" class="space-y-2">
+                <div class="text-[11px] text-cyan-300 font-semibold">Gmail SMTP tự động (khi chạy server local / Render):</div>
+                <input id="smtp-user-input" type="email" placeholder="Gmail của bạn (vd: tenban@gmail.com)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white" />
+                <input id="smtp-pass-input" type="password" placeholder="App Password 16 ký tự (Google Account → Bảo mật)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white" />
+                <p class="text-[10px] text-slate-400 leading-relaxed">Lưu ý: Dùng <strong>Mật khẩu ứng dụng (App Password)</strong> của Gmail, không dùng mật khẩu đăng nhập thường. Thông tin chỉ lưu cục bộ (`smtp_config.json`), không đẩy lên GitHub.</p>
+              </div>
+              <div id="smtp-static-fields" class="hidden space-y-2">
+                <div class="text-[11px] text-cyan-300 font-semibold">EmailJS tự động (dành cho GitHub Pages):</div>
+                <input id="ejs-service-input" type="text" placeholder="EmailJS Service ID (vd: service_xxx)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white" />
+                <input id="ejs-template-input" type="text" placeholder="EmailJS Template ID (biến: {{to_email}}, {{otp_code}})" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white" />
+                <input id="ejs-key-input" type="text" placeholder="EmailJS Public Key" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white" />
+              </div>
+              <div id="smtp-save-msg" class="hidden text-[11px] rounded-xl p-2"></div>
+              <button type="button" id="save-smtp-btn" class="w-full py-2 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/40 text-xs font-bold text-cyan-200 transition">
+                Lưu & Kiểm tra gửi Email tự động
+              </button>
+            </div>
+
             <button type="button" id="admin-login-btn" class="w-full py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-bold text-amber-200 transition flex items-center justify-center gap-2">
               <span>🛡️</span>
               <span>Đăng nhập nhanh Admin Test (admin@hueuni.edu.vn)</span>
@@ -128,7 +152,7 @@
           <div id="otp-demo-banner" class="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-200 flex items-center justify-between gap-2">
             <div>
               <div class="font-semibold" id="detected-uni-label">Đã nhận diện trường</div>
-              <div class="text-emerald-300/90 mt-0.5">Mã OTP Demo của bạn: <strong id="demo-otp-code" class="text-sm tracking-widest text-white">------</strong></div>
+              <div id="otp-delivery-line" class="text-emerald-300/90 mt-0.5">Mã OTP Demo của bạn: <strong id="demo-otp-code" class="text-sm tracking-widest text-white">------</strong></div>
             </div>
             <button type="button" id="autofill-otp-btn" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/30 hover:bg-emerald-500/40 text-white font-semibold shrink-0 transition">
               Điền nhanh
@@ -522,6 +546,51 @@
               <div>
                 <label class="block text-xs font-semibold text-slate-300 mb-1">Sở thích (cách nhau bằng dấu phẩy)</label>
                 <input id="edit-interests" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+              </div>
+
+              <!-- Avatar Changer -->
+              <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-bold text-slate-200">Ảnh đại diện (Avatar)</label>
+                  <label class="cursor-pointer px-3 py-1.5 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-[11px] font-bold text-violet-200 transition">
+                    📷 Tải ảnh đại diện từ máy
+                    <input id="edit-avatar-file" type="file" accept="image/*" class="hidden" />
+                  </label>
+                </div>
+                <div class="flex gap-2">
+                  <input id="edit-avatar-url" type="url" placeholder="Hoặc dán link URL ảnh đại diện..." class="flex-1 px-3 py-2 rounded-xl bg-slate-900/80 border border-white/15 text-xs text-white" />
+                  <button type="button" id="apply-avatar-url-btn" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold transition">Áp dụng</button>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] text-slate-400">Chọn nhanh:</span>
+                  <div class="flex gap-2">
+                    <button type="button" data-preset-avatar="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80" class="preset-avatar-btn w-8 h-8 rounded-full overflow-hidden border border-white/20 hover:border-rose-400 transition"><img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=70" class="w-full h-full object-cover" /></button>
+                    <button type="button" data-preset-avatar="https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=700&q=80" class="preset-avatar-btn w-8 h-8 rounded-full overflow-hidden border border-white/20 hover:border-rose-400 transition"><img src="https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=70" class="w-full h-full object-cover" /></button>
+                    <button type="button" data-preset-avatar="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=700&q=80" class="preset-avatar-btn w-8 h-8 rounded-full overflow-hidden border border-white/20 hover:border-rose-400 transition"><img src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=200&q=70" class="w-full h-full object-cover" /></button>
+                    <button type="button" data-preset-avatar="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=700&q=80" class="preset-avatar-btn w-8 h-8 rounded-full overflow-hidden border border-white/20 hover:border-rose-400 transition"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=70" class="w-full h-full object-cover" /></button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Featured Photos Gallery Manager -->
+              <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <label class="text-xs font-bold text-slate-200 block">Ảnh nổi bật của bản thân</label>
+                    <span class="text-[11px] text-slate-400">Hiển thị trên trang cá nhân (tối đa 6 ảnh)</span>
+                  </div>
+                  <label class="cursor-pointer px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-[11px] font-bold text-cyan-200 transition">
+                    + Tải ảnh nổi bật
+                    <input id="add-featured-photo-file" type="file" accept="image/*" multiple class="hidden" />
+                  </label>
+                </div>
+                <div class="flex gap-2">
+                  <input id="add-featured-photo-url" type="url" placeholder="Hoặc dán URL ảnh nổi bật..." class="flex-1 px-3 py-2 rounded-xl bg-slate-900/80 border border-white/15 text-xs text-white" />
+                  <button type="button" id="add-featured-photo-url-btn" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold transition">+ Thêm</button>
+                </div>
+                <div id="edit-featured-photos-grid" class="grid grid-cols-3 gap-2.5">
+                  <!-- Populated by JS -->
+                </div>
               </div>
 
               <div class="flex items-center justify-between pt-2">

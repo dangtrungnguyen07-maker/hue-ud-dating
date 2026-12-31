@@ -2,6 +2,7 @@
 // Mirrors server.py behavior using localStorage so the app works with zero backend.
 
 const STORAGE_KEY = 'haivan_match_store_v1';
+const EMAILJS_KEY = 'haivan_emailjs_cfg_v1';
 const EDU_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.(edu|edu\.vn)$/i;
 
 const UNIVERSITY_DOMAIN_MAP = {
@@ -317,6 +318,10 @@ export async function localApi(url, options = {}) {
   const store = loadStore();
 
   if (url === '/api/state') {
+    let emailjsCfg = null;
+    try {
+      emailjsCfg = JSON.parse(localStorage.getItem(EMAILJS_KEY) || 'null');
+    } catch (_) {}
     return {
       user: store.user,
       profiles: SEED_PROFILES,
@@ -325,7 +330,21 @@ export async function localApi(url, options = {}) {
       messages: store.messages,
       events: SEED_EVENTS,
       joinedEvents: store.joined_events,
+      smtpConfigured: Boolean(emailjsCfg?.serviceId && emailjsCfg?.templateId && emailjsCfg?.publicKey),
+      smtpUser: emailjsCfg?.senderEmail || null,
     };
+  }
+
+  if (url === '/api/auth/emailjs-config') {
+    const { serviceId, templateId, publicKey, senderEmail } = body;
+    if (!serviceId || !templateId || !publicKey) {
+      throw new Error('Vui lòng nhập đủ Service ID, Template ID và Public Key của EmailJS.');
+    }
+    localStorage.setItem(
+      EMAILJS_KEY,
+      JSON.stringify({ serviceId, templateId, publicKey, senderEmail: senderEmail || 'EmailJS' })
+    );
+    return { ok: true, smtpUser: senderEmail || 'EmailJS', message: 'Đã lưu cấu hình EmailJS tự động!' };
   }
 
   if (url === '/api/auth/send-otp') {
@@ -336,7 +355,44 @@ export async function localApi(url, options = {}) {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     OTP_STORE[email] = { code, expiresAt: Date.now() + 300000 };
     const [university, college] = detectUniversity(email);
-    return { ok: true, email, university, college, demoOtp: code };
+
+    let emailjsCfg = null;
+    try {
+      emailjsCfg = JSON.parse(localStorage.getItem(EMAILJS_KEY) || 'null');
+    } catch (_) {}
+
+    if (emailjsCfg?.serviceId && emailjsCfg?.templateId && emailjsCfg?.publicKey) {
+      const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service_id: emailjsCfg.serviceId,
+          template_id: emailjsCfg.templateId,
+          user_id: emailjsCfg.publicKey,
+          template_params: {
+            to_email: email,
+            otp_code: code,
+            university,
+            college,
+          },
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`EmailJS gửi thất bại: ${errText}`);
+      }
+      return {
+        ok: true,
+        email,
+        university,
+        college,
+        emailSent: true,
+        senderEmail: emailjsCfg.senderEmail || 'EmailJS',
+        message: `Đã gửi mã xác thực OTP tự động đến ${email}`,
+      };
+    }
+
+    return { ok: true, email, university, college, emailSent: false, demoOtp: code };
   }
 
   if (url === '/api/auth/verify-otp') {
@@ -358,6 +414,11 @@ export async function localApi(url, options = {}) {
       gpa: '3.60 / 4.0',
       verifiedEmail: email,
       avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80',
+      photos: [
+        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80',
+        'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80',
+        'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=700&q=80',
+      ],
       bio: `Sinh viên ${university} đang tìm kiếm những kết nối thú vị giữa Huế và Đà Nẵng!`,
       highlights: [
         `Đã xác thực email ${email.split('@')[1]}`,
@@ -388,6 +449,11 @@ export async function localApi(url, options = {}) {
       gpa: '4.00 / 4.0',
       verifiedEmail: 'admin@hueuni.edu.vn',
       avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80',
+      photos: [
+        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80',
+        'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80',
+        'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=700&q=80',
+      ],
       bio: 'Tài khoản Admin Test dùng để kiểm thử toàn bộ tính năng ghép đôi, bản đồ 3D Huế - Đà Nẵng, nhắn tin và sự kiện.',
       highlights: [
         '🛡️ Quyền Admin Test • Đã xác thực .edu.vn',

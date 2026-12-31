@@ -12,13 +12,16 @@ import json
 import os
 import random
 import re
+import smtplib
 import time
+from email.message import EmailMessage
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "data_store.json")
+SMTP_CONFIG_FILE = os.path.join(BASE_DIR, "smtp_config.json")
 
 # Supported university domains (strictly .edu / .edu.vn or official UDN/HUE subdomains)
 EDU_EMAIL_REGEX = re.compile(
@@ -338,6 +341,88 @@ SEED_EVENTS = [
 OTP_STORE = {}
 
 
+def load_smtp_config():
+    env_user = os.environ.get("SMTP_USER", "").strip()
+    env_pass = os.environ.get("SMTP_PASS", "").strip()
+    if env_user and env_pass:
+        return {
+            "host": os.environ.get("SMTP_HOST", "smtp.gmail.com"),
+            "port": int(os.environ.get("SMTP_PORT", "587")),
+            "user": env_user,
+            "password": env_pass,
+        }
+    if os.path.exists(SMTP_CONFIG_FILE):
+        try:
+            with open(SMTP_CONFIG_FILE, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+                if cfg.get("user") and cfg.get("password"):
+                    return cfg
+        except Exception:
+            pass
+    return None
+
+
+def save_smtp_config(host, port, user, password):
+    with open(SMTP_CONFIG_FILE, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "host": host or "smtp.gmail.com",
+                "port": int(port or 587),
+                "user": user.strip(),
+                "password": password.strip(),
+            },
+            f,
+            ensure_ascii=False,
+            indent=2,
+        )
+
+
+def send_otp_email(to_email, code, university, college):
+    cfg = load_smtp_config()
+    if not cfg:
+        return False, None
+
+    msg = EmailMessage()
+    msg["Subject"] = f"[Hải Vân Match] Mã xác thực sinh viên OTP: {code}"
+    msg["From"] = f"Hải Vân Match <{cfg['user']}>"
+    msg["To"] = to_email
+    msg.set_content(
+        f"Xin chào sinh viên {college} ({university}),\n\n"
+        f"Mã xác thực OTP đăng nhập Hải Vân Match của bạn là: {code}\n"
+        f"Mã có hiệu lực trong 5 phút.\n\n"
+        f"Trân trọng,\nHải Vân Match (HUE × UD)"
+    )
+    msg.add_alternative(
+        f"""
+        <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;border-radius:16px;background:#0f172a;color:#f8fafc;">
+          <h2 style="margin:0 0 8px;color:#fb7185;">🎓 Hải Vân Match (ĐH Huế × ĐH Đà Nẵng)</h2>
+          <p style="color:#cbd5e1;font-size:14px;">Xin chào sinh viên <strong>{college}</strong>,</p>
+          <p style="color:#cbd5e1;font-size:14px;">Mã xác thực OTP đăng nhập tài khoản <code>{to_email}</code> của bạn là:</p>
+          <div style="margin:20px 0;padding:16px;text-align:center;font-size:32px;font-weight:800;letter-spacing:8px;background:#1e293b;border-radius:12px;color:#38bdf8;">
+            {code}
+          </div>
+          <p style="color:#94a3b8;font-size:12px;">Mã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này cho người khác.</p>
+        </div>
+        """,
+        subtype="html",
+    )
+
+    port = int(cfg.get("port", 587))
+    host = cfg.get("host", "smtp.gmail.com")
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=12) as server:
+            server.login(cfg["user"], cfg["password"])
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=12) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(cfg["user"], cfg["password"])
+            server.send_message(msg)
+    return True, cfg["user"]
+
+
 def load_store():
     if os.path.exists(DATA_FILE):
         try:
@@ -396,6 +481,7 @@ class AppHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/state":
             store = load_store()
+            smtp_cfg = load_smtp_config()
             self._send_json({
                 "user": store["user"],
                 "profiles": SEED_PROFILES,
@@ -403,7 +489,9 @@ class AppHandler(SimpleHTTPRequestHandler):
                 "matches": store["matches"],
                 "messages": store["messages"],
                 "events": SEED_EVENTS,
-                "joinedEvents": store["joined_events"]
+                "joinedEvents": store["joined_events"],
+                "smtpConfigured": bool(smtp_cfg),
+                "smtpUser": smtp_cfg["user"] if smtp_cfg else None,
             })
             return
 
@@ -421,6 +509,30 @@ class AppHandler(SimpleHTTPRequestHandler):
             self._send_json({"error": "Invalid JSON body"}, 400)
             return
 
+        if path == "/api/auth/smtp-config":
+            host = (body.get("host") or "smtp.gmail.com").strip()
+            port = int(body.get("port") or 587)
+            user = (body.get("user") or "").strip()
+            password = (body.get("password") or "").strip()
+            if not user or not password:
+                self._send_json({"ok": False, "error": "Vui lòng nhập đầy đủ Email gửi và Mật khẩu ứng dụng (App Password)."}, 400)
+                return
+            try:
+                if port == 465:
+                    with smtplib.SMTP_SSL(host, port, timeout=10) as s:
+                        s.login(user, password)
+                else:
+                    with smtplib.SMTP(host, port, timeout=10) as s:
+                        s.ehlo()
+                        s.starttls()
+                        s.ehlo()
+                        s.login(user, password)
+                save_smtp_config(host, port, user, password)
+                self._send_json({"ok": True, "smtpUser": user, "message": f"Đã kết nối SMTP thành công ({user})!"})
+            except Exception as e:
+                self._send_json({"ok": False, "error": f"Không đăng nhập được SMTP: {e}"}, 400)
+            return
+
         if path == "/api/auth/send-otp":
             email = (body.get("email") or "").strip().lower()
             if not EDU_EMAIL_REGEX.match(email):
@@ -436,14 +548,28 @@ class AppHandler(SimpleHTTPRequestHandler):
                 "expires_at": time.time() + 300
             }
             uni, college = detect_university(email)
-            self._send_json({
+            try:
+                sent, sender_email = send_otp_email(email, code, uni, college)
+            except Exception as e:
+                self._send_json({"ok": False, "error": f"Lỗi gửi email tự động: {e}"}, 500)
+                return
+
+            resp = {
                 "ok": True,
                 "email": email,
                 "university": uni,
                 "college": college,
-                "demoOtp": code,
-                "message": f"Đã gửi mã xác thực OTP đến {email}"
-            })
+                "emailSent": sent,
+                "senderEmail": sender_email,
+                "message": (
+                    f"Đã gửi mã xác thực OTP tự động từ {sender_email} đến {email}"
+                    if sent
+                    else f"Chưa cấu hình SMTP — đang dùng mã OTP Demo cho {email}"
+                )
+            }
+            if not sent:
+                resp["demoOtp"] = code
+            self._send_json(resp)
             return
 
         if path == "/api/auth/verify-otp":
@@ -478,6 +604,11 @@ class AppHandler(SimpleHTTPRequestHandler):
                 "gpa": body.get("gpa") or "3.60 / 4.0",
                 "verifiedEmail": email,
                 "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
+                "photos": [
+                    "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
+                    "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80",
+                    "https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=700&q=80"
+                ],
                 "bio": body.get("bio") or f"Sinh viên {uni} đang tìm kiếm những kết nối thú vị giữa Huế và Đà Nẵng!",
                 "highlights": [
                     f"Đã xác thực email {email.split('@')[1]}",
@@ -516,6 +647,11 @@ class AppHandler(SimpleHTTPRequestHandler):
                 "gpa": "4.00 / 4.0",
                 "verifiedEmail": "admin@hueuni.edu.vn",
                 "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
+                "photos": [
+                    "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
+                    "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80",
+                    "https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=700&q=80"
+                ],
                 "bio": "Tài khoản Admin Test dùng để kiểm thử toàn bộ tính năng ghép đôi, bản đồ 3D Huế - Đà Nẵng, nhắn tin và sự kiện.",
                 "highlights": [
                     "🛡️ Quyền Admin Test • Đã xác thực .edu.vn",
@@ -537,7 +673,7 @@ class AppHandler(SimpleHTTPRequestHandler):
             if not store["user"]:
                 self._send_json({"ok": False, "error": "Chưa đăng nhập"}, 401)
                 return
-            for key in ["name", "age", "university", "college", "major", "year", "gpa", "bio", "highlights", "interests", "zodiac", "height", "goal", "avatar"]:
+            for key in ["name", "age", "university", "college", "major", "year", "gpa", "bio", "highlights", "interests", "zodiac", "height", "goal", "avatar", "photos"]:
                 if key in body:
                     store["user"][key] = body[key]
             save_store(store)
