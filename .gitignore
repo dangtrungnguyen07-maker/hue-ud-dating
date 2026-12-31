@@ -1,5 +1,6 @@
 data_store.json
 smtp_config.json
+google_config.json
 __pycache__/
 *.pyc
 .DS_Store

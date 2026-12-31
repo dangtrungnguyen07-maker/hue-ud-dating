@@ -15,6 +15,8 @@ import re
 import secrets
 import smtplib
 import time
+import urllib.parse
+import urllib.request
 from email.message import EmailMessage
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +26,7 @@ PORT = int(os.environ.get("PORT", "8080"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "data_store.json")
 SMTP_CONFIG_FILE = os.path.join(BASE_DIR, "smtp_config.json")
+GOOGLE_CONFIG_FILE = os.path.join(BASE_DIR, "google_config.json")
 
 # Supported university domains (strictly .edu / .edu.vn or official UDN/HUE subdomains)
 EDU_EMAIL_REGEX = re.compile(
@@ -502,6 +505,35 @@ def save_store(store):
         json.dump(store, f, ensure_ascii=False, indent=2)
 
 
+def is_allowed_hue_ud_edu(email: str) -> bool:
+    if not EDU_EMAIL_REGEX.match(email):
+        return False
+    domain = email.split("@", 1)[1].lower()
+    if domain in UNIVERSITY_DOMAIN_MAP:
+        return True
+    hue_roots = ("hueuni.edu.vn", "husc.edu.vn", "huemed-univ.edu.vn", "hce.edu.vn", "huflis.edu.vn", "dhsphue.edu.vn", "hul.edu.vn", "huaf.edu.vn")
+    ud_roots = ("udn.edu.vn", "vnuk.edu.vn")
+    return any(domain == r or domain.endswith("." + r) for r in (*hue_roots, *ud_roots))
+
+
+def load_google_client_id():
+    env_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    if env_id:
+        return env_id
+    if os.path.exists(GOOGLE_CONFIG_FILE):
+        try:
+            with open(GOOGLE_CONFIG_FILE, "r", encoding="utf-8") as f:
+                return (json.load(f).get("clientId") or "").strip()
+        except Exception:
+            pass
+    return ""
+
+
+def save_google_client_id(client_id: str):
+    with open(GOOGLE_CONFIG_FILE, "w", encoding="utf-8") as f:
+        json.dump({"clientId": client_id.strip()}, f, ensure_ascii=False, indent=2)
+
+
 def detect_university(email: str):
     domain = email.split("@", 1)[1].lower()
     if domain in UNIVERSITY_DOMAIN_MAP:
@@ -563,6 +595,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                 "joinedEvents": acc["joined_events"] if acc else [],
                 "smtpConfigured": bool(smtp_cfg),
                 "smtpUser": smtp_cfg["user"] if smtp_cfg else None,
+                "googleClientId": load_google_client_id(),
             })
             return
 
@@ -578,6 +611,88 @@ class AppHandler(SimpleHTTPRequestHandler):
             body = self._read_json()
         except Exception:
             self._send_json({"error": "Invalid JSON body"}, 400)
+            return
+
+        if path == "/api/auth/google-config":
+            client_id = (body.get("clientId") or "").strip()
+            if not client_id or not client_id.endswith(".apps.googleusercontent.com"):
+                self._send_json({"ok": False, "error": "Google Client ID không hợp lệ (thường có đuôi .apps.googleusercontent.com)."}, 400)
+                return
+            save_google_client_id(client_id)
+            self._send_json({"ok": True, "googleClientId": client_id, "message": "Đã lưu Google Client ID!"})
+            return
+
+        if path == "/api/auth/google-login":
+            credential = (body.get("credential") or "").strip()
+            if not credential:
+                self._send_json({"ok": False, "error": "Thiếu Google ID Token."}, 400)
+                return
+            try:
+                url = "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode({"id_token": credential})
+                with urllib.request.urlopen(url, timeout=8) as resp:
+                    info = json.loads(resp.read().decode("utf-8"))
+            except Exception as e:
+                self._send_json({"ok": False, "error": f"Không xác minh được Google Token: {e}"}, 401)
+                return
+
+            email = (info.get("email") or "").strip().lower()
+            if not info.get("email_verified") in (True, "true"):
+                self._send_json({"ok": False, "error": "Tài khoản Google chưa xác minh email."}, 403)
+                return
+
+            expected_cid = load_google_client_id()
+            if expected_cid and info.get("aud") != expected_cid:
+                self._send_json({"ok": False, "error": "Google Token không khớp Client ID của ứng dụng."}, 403)
+                return
+
+            if not is_allowed_hue_ud_edu(email):
+                self._send_json({
+                    "ok": False,
+                    "error": f"Chỉ chấp nhận tài khoản Google có email đuôi .edu / .edu.vn thuộc Đại học Huế hoặc Đại học Đà Nẵng (vd: @husc.edu.vn, @dut.udn.edu.vn). Email {email} bị từ chối!"
+                }, 403)
+                return
+
+            uni, college = detect_university(email)
+            store = load_store()
+            existing_acc = store.get("accounts", {}).get(email)
+            if existing_acc and existing_acc.get("user"):
+                user_profile = existing_acc["user"]
+            else:
+                g_name = (info.get("name") or email.split("@")[0]).strip()
+                g_pic = info.get("picture") or "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80"
+                user_profile = {
+                    "id": email,
+                    "name": g_name,
+                    "age": 20,
+                    "university": uni,
+                    "college": college,
+                    "major": "Sinh viên " + college,
+                    "year": "Năm 3",
+                    "gpa": "3.60 / 4.0",
+                    "verifiedEmail": email,
+                    "authProvider": "google",
+                    "avatar": g_pic,
+                    "photos": [g_pic],
+                    "bio": f"Sinh viên {uni} đã xác thực qua Google .edu!",
+                    "highlights": [
+                        f"✓ Đăng nhập Google ({email.split('@')[1]})",
+                        f"Trường: {college}",
+                        "Sẵn sàng kết nối HUE ↔ UD"
+                    ],
+                    "interests": ["Cà phê muối", "Âm nhạc", "Đèo Hải Vân", "Lập trình"],
+                    "zodiac": "Thiên Bình",
+                    "height": "1m70",
+                    "goal": "Hẹn hò & Kết bạn"
+                }
+
+            get_or_create_account(store, email, user_profile)
+            sid = secrets.token_urlsafe(24)
+            store.setdefault("sessions", {})[sid] = email
+            save_store(store)
+            self._send_json(
+                {"ok": True, "user": user_profile},
+                set_cookie=f"haivan_sid={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+            )
             return
 
         if path == "/api/auth/smtp-config":
@@ -606,10 +721,10 @@ class AppHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/auth/send-otp":
             email = (body.get("email") or "").strip().lower()
-            if not EDU_EMAIL_REGEX.match(email):
+            if not is_allowed_hue_ud_edu(email):
                 self._send_json({
                     "ok": False,
-                    "error": "Email bắt buộc phải có đuôi trường học (.edu hoặc .edu.vn), ví dụ: sv@dut.udn.edu.vn hoặc sv@husc.edu.vn"
+                    "error": "Email bắt buộc phải có đuôi trường học thuộc Đại học Huế hoặc Đại học Đà Nẵng (.edu / .edu.vn), ví dụ: sv@dut.udn.edu.vn hoặc sv@husc.edu.vn"
                 }, 400)
                 return
 
@@ -653,8 +768,8 @@ class AppHandler(SimpleHTTPRequestHandler):
             major = (body.get("major") or "").strip()
             year = (body.get("year") or "Năm 3").strip()
 
-            if not EDU_EMAIL_REGEX.match(email):
-                self._send_json({"ok": False, "error": "Email không hợp lệ (.edu / .edu.vn)"}, 400)
+            if not is_allowed_hue_ud_edu(email):
+                self._send_json({"ok": False, "error": "Chỉ chấp nhận email đuôi .edu / .edu.vn của ĐH Huế hoặc ĐH Đà Nẵng."}, 400)
                 return
 
             store = load_store()

@@ -3,8 +3,33 @@
 
 const STORAGE_KEY = 'haivan_match_store_v1';
 const EMAILJS_KEY = 'haivan_emailjs_cfg_v1';
+const GOOGLE_CFG_KEY = 'haivan_google_cid_v1';
 const OTP_STORAGE_KEY = 'haivan_otp_store_v1';
 const EDU_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.(edu|edu\.vn)$/i;
+
+function isAllowedHueUdEdu(email) {
+  if (!EDU_EMAIL_REGEX.test(email)) return false;
+  const domain = email.split('@')[1].toLowerCase();
+  if (UNIVERSITY_DOMAIN_MAP[domain]) return true;
+  const roots = [
+    'hueuni.edu.vn', 'husc.edu.vn', 'huemed-univ.edu.vn', 'hce.edu.vn',
+    'huflis.edu.vn', 'dhsphue.edu.vn', 'hul.edu.vn', 'huaf.edu.vn',
+    'udn.edu.vn', 'vnuk.edu.vn',
+  ];
+  return roots.some((r) => domain === r || domain.endsWith('.' + r));
+}
+
+function decodeJwtPayload(token) {
+  const base64Url = token.split('.')[1];
+  const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+  const jsonPayload = decodeURIComponent(
+    atob(base64)
+      .split('')
+      .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+      .join('')
+  );
+  return JSON.parse(jsonPayload);
+}
 
 const UNIVERSITY_DOMAIN_MAP = {
   'hueuni.edu.vn': ['Đại học Huế', 'ĐH Huế (Cơ sở chính)'],
@@ -343,7 +368,57 @@ export async function localApi(url, options = {}) {
       joinedEvents: store.joined_events,
       smtpConfigured: Boolean(emailjsCfg?.serviceId && emailjsCfg?.templateId && emailjsCfg?.publicKey),
       smtpUser: emailjsCfg?.senderEmail || null,
+      googleClientId: localStorage.getItem(GOOGLE_CFG_KEY) || '',
     };
+  }
+
+  if (url === '/api/auth/google-config') {
+    const clientId = (body.clientId || '').trim();
+    if (!clientId || !clientId.endsWith('.apps.googleusercontent.com')) {
+      throw new Error('Google Client ID không hợp lệ (thường có đuôi .apps.googleusercontent.com).');
+    }
+    localStorage.setItem(GOOGLE_CFG_KEY, clientId);
+    return { ok: true, googleClientId: clientId, message: 'Đã lưu Google Client ID!' };
+  }
+
+  if (url === '/api/auth/google-login') {
+    const credential = (body.credential || '').trim();
+    if (!credential) throw new Error('Thiếu Google ID Token.');
+    const info = decodeJwtPayload(credential);
+    const email = (info.email || '').trim().toLowerCase();
+    if (!info.email_verified) throw new Error('Tài khoản Google chưa xác minh email.');
+    if (!isAllowedHueUdEdu(email)) {
+      throw new Error(`Chỉ chấp nhận tài khoản Google có email đuôi .edu / .edu.vn thuộc Đại học Huế hoặc Đại học Đà Nẵng (vd: @husc.edu.vn, @dut.udn.edu.vn). Email ${email} bị từ chối!`);
+    }
+    const [university, college] = detectUniversity(email);
+    const gPic = info.picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80';
+    const user = {
+      id: email,
+      name: (info.name || email.split('@')[0]).trim(),
+      age: 20,
+      university,
+      college,
+      major: `Sinh viên ${college}`,
+      year: 'Năm 3',
+      gpa: '3.60 / 4.0',
+      verifiedEmail: email,
+      authProvider: 'google',
+      avatar: gPic,
+      photos: [gPic],
+      bio: `Sinh viên ${university} đã xác thực qua Google .edu!`,
+      highlights: [
+        `✓ Đăng nhập Google (${email.split('@')[1]})`,
+        `Trường: ${college}`,
+        'Sẵn sàng kết nối HUE ↔ UD',
+      ],
+      interests: ['Cà phê muối', 'Âm nhạc', 'Đèo Hải Vân', 'Lập trình'],
+      zodiac: 'Thiên Bình',
+      height: '1m70',
+      goal: 'Hẹn hò & Kết bạn',
+    };
+    store.user = user;
+    saveStore(store);
+    return { ok: true, user };
   }
 
   if (url === '/api/auth/emailjs-config') {
@@ -360,8 +435,8 @@ export async function localApi(url, options = {}) {
 
   if (url === '/api/auth/send-otp') {
     const email = (body.email || '').trim().toLowerCase();
-    if (!EDU_EMAIL_REGEX.test(email)) {
-      throw new Error('Email bắt buộc phải có đuôi trường học (.edu hoặc .edu.vn), ví dụ: sv@dut.udn.edu.vn hoặc sv@husc.edu.vn');
+    if (!isAllowedHueUdEdu(email)) {
+      throw new Error('Email bắt buộc phải có đuôi trường học thuộc Đại học Huế hoặc Đại học Đà Nẵng (.edu / .edu.vn), ví dụ: sv@dut.udn.edu.vn hoặc sv@husc.edu.vn');
     }
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const otpMap = loadOtpStore();

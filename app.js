@@ -64,6 +64,39 @@ function setupAuth() {
   const verifyError = document.getElementById('verify-error');
   const smtpPanel = document.getElementById('smtp-config-panel');
   const smtpMsg = document.getElementById('smtp-save-msg');
+  const googleCfgPanel = document.getElementById('google-cfg-panel');
+  const googleErr = document.getElementById('google-auth-error');
+  const googleCfgMsg = document.getElementById('google-cfg-msg');
+
+  document.getElementById('toggle-google-cfg-btn')?.addEventListener('click', () => {
+    googleCfgPanel?.classList.toggle('hidden');
+  });
+
+  document.getElementById('google-setup-prompt-btn')?.addEventListener('click', () => {
+    googleCfgPanel?.classList.remove('hidden');
+    googleErr.textContent = 'Để bật nút Đăng nhập Google thật, hãy dán Google OAuth Client ID ở trên (hoặc dùng Email .edu + OTP / Admin Test bên dưới).';
+    showEl(googleErr, true);
+  });
+
+  document.getElementById('save-google-cfg-btn')?.addEventListener('click', async () => {
+    showEl(googleCfgMsg, false);
+    showEl(googleErr, false);
+    try {
+      const clientId = document.getElementById('google-client-id-input').value.trim();
+      const res = await api('/api/auth/google-config', {
+        method: 'POST',
+        body: JSON.stringify({ clientId }),
+      });
+      googleCfgMsg.textContent = res.message;
+      googleCfgMsg.className = 'text-[11px] rounded-xl p-2 bg-emerald-500/20 text-emerald-200 border border-emerald-500/30';
+      showEl(googleCfgMsg, true);
+      initGoogleSignIn(res.googleClientId);
+    } catch (err) {
+      googleCfgMsg.textContent = err.message;
+      googleCfgMsg.className = 'text-[11px] rounded-xl p-2 bg-rose-500/20 text-rose-200 border border-rose-500/30';
+      showEl(googleCfgMsg, true);
+    }
+  });
 
   if (IS_STATIC_HOST) {
     document.getElementById('smtp-local-fields')?.classList.add('hidden');
@@ -1184,9 +1217,53 @@ function updateSmtpPill(configured, user) {
   }
 }
 
+function initGoogleSignIn(clientId) {
+  if (!clientId) return;
+  const input = document.getElementById('google-client-id-input');
+  if (input && !input.value) input.value = clientId;
+
+  const tryRender = () => {
+    if (!window.google?.accounts?.id) {
+      setTimeout(tryRender, 300);
+      return;
+    }
+    const container = document.getElementById('google-signin-container');
+    if (!container) return;
+    container.innerHTML = '';
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: async (response) => {
+        const googleErr = document.getElementById('google-auth-error');
+        showEl(googleErr, false);
+        try {
+          const res = await api('/api/auth/google-login', {
+            method: 'POST',
+            body: JSON.stringify({ credential: response.credential }),
+          });
+          state.user = res.user;
+          await loadStateAndEnterApp();
+        } catch (err) {
+          googleErr.textContent = err.message;
+          showEl(googleErr, true);
+        }
+      },
+    });
+    window.google.accounts.id.renderButton(container, {
+      theme: 'filled_blue',
+      size: 'large',
+      shape: 'pill',
+      text: 'signin_with',
+      locale: 'vi',
+      width: 340,
+    });
+  };
+  tryRender();
+}
+
 async function loadStateAndEnterApp() {
   const data = await api('/api/state');
   updateSmtpPill(data.smtpConfigured, data.smtpUser);
+  if (data.googleClientId) initGoogleSignIn(data.googleClientId);
   state.user = data.user;
   state.profiles = data.profiles;
   state.swipes = data.swipes;
