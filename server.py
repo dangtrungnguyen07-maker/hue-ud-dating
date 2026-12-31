@@ -435,7 +435,8 @@ def load_store():
         "swipes": {},  # profile_id -> "like" | "pass" | "super"
         "matches": [],  # list of profile_ids
         "messages": {},  # profile_id -> list of { sender, text, time }
-        "joined_events": []
+        "joined_events": [],
+        "otp_store": {}
     }
     save_store(default_store)
     return default_store
@@ -543,10 +544,13 @@ class AppHandler(SimpleHTTPRequestHandler):
                 return
 
             code = f"{random.randint(100000, 999999)}"
-            OTP_STORE[email] = {
+            store = load_store()
+            otp_map = store.setdefault("otp_store", {})
+            otp_map[email] = {
                 "code": code,
-                "expires_at": time.time() + 300
+                "expires_at": time.time() + 900
             }
+            save_store(store)
             uni, college = detect_university(email)
             try:
                 sent, sender_email = send_otp_email(email, code, uni, college)
@@ -574,7 +578,7 @@ class AppHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/auth/verify-otp":
             email = (body.get("email") or "").strip().lower()
-            otp = (body.get("otp") or "").strip()
+            otp = re.sub(r"\D+", "", body.get("otp") or "")
             name = (body.get("name") or "").strip()
             major = (body.get("major") or "").strip()
             year = (body.get("year") or "Năm 3").strip()
@@ -583,12 +587,14 @@ class AppHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "Email không hợp lệ (.edu / .edu.vn)"}, 400)
                 return
 
-            record = OTP_STORE.get(email)
+            store = load_store()
+            otp_map = store.setdefault("otp_store", {})
+            record = otp_map.get(email) or OTP_STORE.get(email)
             if not record or time.time() > record["expires_at"]:
-                self._send_json({"ok": False, "error": "Mã OTP đã hết hạn. Vui lòng gửi lại mã mới."}, 400)
+                self._send_json({"ok": False, "error": "Mã OTP đã hết hạn. Vui lòng bấm Gửi lại mã mới."}, 400)
                 return
             if record["code"] != otp:
-                self._send_json({"ok": False, "error": "Mã OTP không chính xác."}, 400)
+                self._send_json({"ok": False, "error": "Mã OTP không chính xác. Vui lòng kiểm tra lại 6 chữ số trong email."}, 400)
                 return
 
             uni, college = detect_university(email)
@@ -621,8 +627,9 @@ class AppHandler(SimpleHTTPRequestHandler):
                 "goal": "Hẹn hò & Kết bạn"
             }
             store["user"] = user_profile
+            otp_map.pop(email, None)
+            OTP_STORE.pop(email, None)
             save_store(store)
-            del OTP_STORE[email]
             self._send_json({"ok": True, "user": user_profile})
             return
 

@@ -3,6 +3,7 @@
 
 const STORAGE_KEY = 'haivan_match_store_v1';
 const EMAILJS_KEY = 'haivan_emailjs_cfg_v1';
+const OTP_STORAGE_KEY = 'haivan_otp_store_v1';
 const EDU_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.(edu|edu\.vn)$/i;
 
 const UNIVERSITY_DOMAIN_MAP = {
@@ -280,7 +281,17 @@ const SEED_EVENTS = [
   },
 ];
 
-const OTP_STORE = {};
+function loadOtpStore() {
+  try {
+    return JSON.parse(localStorage.getItem(OTP_STORAGE_KEY) || '{}');
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveOtpStore(map) {
+  localStorage.setItem(OTP_STORAGE_KEY, JSON.stringify(map));
+}
 
 function loadStore() {
   try {
@@ -353,7 +364,9 @@ export async function localApi(url, options = {}) {
       throw new Error('Email bắt buộc phải có đuôi trường học (.edu hoặc .edu.vn), ví dụ: sv@dut.udn.edu.vn hoặc sv@husc.edu.vn');
     }
     const code = String(Math.floor(100000 + Math.random() * 900000));
-    OTP_STORE[email] = { code, expiresAt: Date.now() + 300000 };
+    const otpMap = loadOtpStore();
+    otpMap[email] = { code, expiresAt: Date.now() + 900000 };
+    saveOtpStore(otpMap);
     const [university, college] = detectUniversity(email);
 
     let emailjsCfg = null;
@@ -371,9 +384,14 @@ export async function localApi(url, options = {}) {
           user_id: emailjsCfg.publicKey,
           template_params: {
             to_email: email,
+            email: email,
+            user_email: email,
             otp_code: code,
+            code: code,
+            passcode: code,
             university,
             college,
+            message: `Mã xác thực OTP Hải Vân Match của bạn là: ${code}`,
           },
         }),
       });
@@ -397,10 +415,11 @@ export async function localApi(url, options = {}) {
 
   if (url === '/api/auth/verify-otp') {
     const email = (body.email || '').trim().toLowerCase();
-    const otp = (body.otp || '').trim();
-    const rec = OTP_STORE[email];
-    if (!rec || Date.now() > rec.expiresAt) throw new Error('Mã OTP đã hết hạn. Vui lòng gửi lại mã mới.');
-    if (rec.code !== otp) throw new Error('Mã OTP không chính xác.');
+    const otp = String(body.otp || '').replace(/\D+/g, '');
+    const otpMap = loadOtpStore();
+    const rec = otpMap[email];
+    if (!rec || Date.now() > rec.expiresAt) throw new Error('Mã OTP đã hết hạn. Vui lòng bấm Gửi lại mã mới.');
+    if (rec.code !== otp) throw new Error('Mã OTP không chính xác. Vui lòng kiểm tra lại 6 chữ số trong email.');
     const [university, college] = detectUniversity(email);
     const major = (body.major || '').trim() || 'Công nghệ Thông tin';
     const user = {
@@ -432,7 +451,8 @@ export async function localApi(url, options = {}) {
     };
     store.user = user;
     saveStore(store);
-    delete OTP_STORE[email];
+    delete otpMap[email];
+    saveOtpStore(otpMap);
     return { ok: true, user };
   }
 

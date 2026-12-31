@@ -148,6 +148,33 @@ function setupAuth() {
     if (codeEl) document.getElementById('auth-otp').value = codeEl.textContent;
   });
 
+  document.getElementById('auth-otp')?.addEventListener('input', (e) => {
+    e.target.value = e.target.value.replace(/\D+/g, '').slice(0, 6);
+  });
+
+  document.getElementById('resend-otp-btn')?.addEventListener('click', async () => {
+    if (!state.pendingEmail) return;
+    showEl(verifyError, false);
+    try {
+      const res = await api('/api/auth/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email: state.pendingEmail }),
+      });
+      const deliveryLine = document.getElementById('otp-delivery-line');
+      const autofillBtn = document.getElementById('autofill-otp-btn');
+      if (res.emailSent) {
+        deliveryLine.innerHTML = `✉️ Đã gửi lại mã OTP tự động tới <strong>${res.email}</strong>!`;
+        autofillBtn.classList.add('hidden');
+      } else {
+        deliveryLine.innerHTML = `Mã OTP Demo mới của bạn: <strong id="demo-otp-code" class="text-sm tracking-widest text-white">${res.demoOtp}</strong>`;
+        autofillBtn.classList.remove('hidden');
+      }
+    } catch (err) {
+      verifyError.textContent = err.message;
+      showEl(verifyError, true);
+    }
+  });
+
   document.getElementById('back-to-email-btn').addEventListener('click', () => {
     showEl(verifyForm, false);
     showEl(reqForm, true);
@@ -900,7 +927,83 @@ function renderMyProfile() {
   document.getElementById('edit-highlights').value = (u.highlights || []).join('\n');
   document.getElementById('edit-interests').value = (u.interests || []).join(', ');
   document.getElementById('edit-avatar-url').value = u.avatar || '';
+  renderInterestsPicker(u.interests || []);
   renderFeaturedPhotosEditor();
+}
+
+const INTEREST_CATEGORIES = [
+  {
+    label: '☕ Ẩm thực & Cà phê',
+    items: ['Cà phê muối', 'Trà sữa', 'Bún bò Huế', 'Mì Quảng', 'Làm bánh', 'Food Review'],
+  },
+  {
+    label: '🎵 Âm nhạc & Nghệ thuật',
+    items: ['Guitar', 'Acoustic', 'Indie Music', 'Nhiếp ảnh', 'Chụp ảnh film', '3D Art'],
+  },
+  {
+    label: '🏔️ Khám phá & Thể thao',
+    items: ['Đèo Hải Vân', 'Chạy bộ', 'Cầu lông', 'Đạp xe', 'Leo núi Sơn Trà', 'Cắm trại'],
+  },
+  {
+    label: '💻 Học thuật & Công nghệ',
+    items: ['Lập trình', 'AI & Robotics', 'UI/UX Design', 'Đọc sách', 'Thiên văn', 'Boardgame'],
+  },
+];
+
+function parseInterestsInput() {
+  const raw = document.getElementById('edit-interests')?.value || '';
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function renderInterestsPicker(selectedList) {
+  const container = document.getElementById('interest-categories-picker');
+  const countEl = document.getElementById('selected-interests-count');
+  if (!container) return;
+
+  const selectedSet = new Set(selectedList.map((s) => s.toLowerCase()));
+  if (countEl) countEl.textContent = `${selectedList.length} đã chọn`;
+
+  container.innerHTML = INTEREST_CATEGORIES.map(
+    (cat) => `
+    <div>
+      <div class="text-[11px] font-semibold text-slate-400 mb-1.5">${cat.label}</div>
+      <div class="flex flex-wrap gap-1.5">
+        ${cat.items
+          .map((item) => {
+            const active = selectedSet.has(item.toLowerCase());
+            return `
+            <button type="button" data-interest-chip="${item}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+              active
+                ? 'bg-gradient-to-r from-violet-500/40 to-rose-500/40 text-white border-rose-400/60'
+                : 'bg-slate-900/70 text-slate-300 border-white/10 hover:border-white/25'
+            }">
+              ${active ? '✓ ' : '+ '}${item}
+            </button>
+          `;
+          })
+          .join('')}
+      </div>
+    </div>
+  `
+  ).join('');
+
+  container.querySelectorAll('[data-interest-chip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = btn.dataset.interestChip;
+      const current = parseInterestsInput();
+      const idx = current.findIndex((s) => s.toLowerCase() === item.toLowerCase());
+      if (idx >= 0) {
+        current.splice(idx, 1);
+      } else {
+        current.push(item);
+      }
+      document.getElementById('edit-interests').value = current.join(', ');
+      renderInterestsPicker(current);
+    });
+  });
 }
 
 function renderFeaturedPhotosEditor() {
@@ -981,6 +1084,10 @@ async function updateUserMedia(patch) {
 }
 
 function setupProfileEditor() {
+  document.getElementById('edit-interests')?.addEventListener('input', () => {
+    renderInterestsPicker(parseInterestsInput());
+  });
+
   document.getElementById('edit-avatar-file')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
