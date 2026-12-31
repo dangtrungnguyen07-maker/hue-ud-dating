@@ -12,9 +12,11 @@ import json
 import os
 import random
 import re
+import secrets
 import smtplib
 import time
 from email.message import EmailMessage
+from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -431,15 +433,68 @@ def load_store():
         except Exception:
             pass
     default_store = {
-        "user": None,
-        "swipes": {},  # profile_id -> "like" | "pass" | "super"
-        "matches": [],  # list of profile_ids
-        "messages": {},  # profile_id -> list of { sender, text, time }
-        "joined_events": [],
+        "accounts": {},
+        "sessions": {},
         "otp_store": {}
     }
     save_store(default_store)
     return default_store
+
+
+def get_or_create_account(store, email, default_user=None):
+    accounts = store.setdefault("accounts", {})
+    if email not in accounts:
+        accounts[email] = {
+            "user": default_user,
+            "swipes": {},
+            "matches": [],
+            "messages": {},
+            "joined_events": []
+        }
+    elif default_user is not None and not accounts[email].get("user"):
+        accounts[email]["user"] = default_user
+    return accounts[email]
+
+
+def build_community_profiles(store, my_email):
+    profiles = list(SEED_PROFILES)
+    for email, acc in store.get("accounts", {}).items():
+        if email == my_email or email == "admin@hueuni.edu.vn":
+            continue
+        u = acc.get("user")
+        if not u:
+            continue
+        my_id = f"u_{abs(hash(email)) % 1000000}"
+        # Check if this real user liked me
+        liked_me = my_email and acc.get("swipes", {}).get(f"u_{abs(hash(my_email)) % 1000000}") in ("like", "super")
+        profiles.insert(0, {
+            "id": email,
+            "name": u.get("name", "Sinh viên"),
+            "age": u.get("age", 20),
+            "gender": u.get("gender", "Sinh viên"),
+            "university": u.get("university", "Đại học Huế"),
+            "college": u.get("college", "Thành viên .edu"),
+            "collegeId": "",
+            "major": u.get("major", "Sinh viên"),
+            "year": u.get("year", "Năm 3"),
+            "gpa": u.get("gpa", "3.60 / 4.0"),
+            "verifiedEmail": email,
+            "avatar": u.get("avatar", SEED_PROFILES[0]["avatar"]),
+            "photos": u.get("photos", []),
+            "bio": u.get("bio", ""),
+            "highlights": u.get("highlights", []),
+            "interests": u.get("interests", []),
+            "zodiac": u.get("zodiac", "Thiên Bình"),
+            "height": u.get("height", "1m70"),
+            "goal": u.get("goal", "Hẹn hò & Kết bạn"),
+            "promptQ": "Thành viên đã xác thực .edu",
+            "promptA": f"Kết nối cùng {u.get('name', 'mình')} qua Hải Vân Match nhé!",
+            "likesYou": bool(liked_me),
+            "online": True,
+            "compatibility": 93,
+            "isRealUser": True,
+        })
+    return profiles
 
 
 def save_store(store):
@@ -462,12 +517,25 @@ class AppHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=BASE_DIR, **kwargs)
 
-    def _send_json(self, data, status=200):
+    def _get_session_email(self, store):
+        cookie_header = self.headers.get("Cookie", "")
+        if not cookie_header:
+            return None
+        c = SimpleCookie()
+        c.load(cookie_header)
+        morsel = c.get("haivan_sid")
+        if not morsel:
+            return None
+        return store.get("sessions", {}).get(morsel.value)
+
+    def _send_json(self, data, status=200, set_cookie=None):
         payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
+        if set_cookie:
+            self.send_header("Set-Cookie", set_cookie)
         self.end_headers()
         self.wfile.write(payload)
 
@@ -483,14 +551,16 @@ class AppHandler(SimpleHTTPRequestHandler):
         if path == "/api/state":
             store = load_store()
             smtp_cfg = load_smtp_config()
+            email = self._get_session_email(store)
+            acc = store.get("accounts", {}).get(email) if email else None
             self._send_json({
-                "user": store["user"],
-                "profiles": SEED_PROFILES,
-                "swipes": store["swipes"],
-                "matches": store["matches"],
-                "messages": store["messages"],
+                "user": acc["user"] if acc else None,
+                "profiles": build_community_profiles(store, email),
+                "swipes": acc["swipes"] if acc else {},
+                "matches": acc["matches"] if acc else [],
+                "messages": acc["messages"] if acc else {},
                 "events": SEED_EVENTS,
-                "joinedEvents": store["joined_events"],
+                "joinedEvents": acc["joined_events"] if acc else [],
                 "smtpConfigured": bool(smtp_cfg),
                 "smtpUser": smtp_cfg["user"] if smtp_cfg else None,
             })
@@ -598,52 +668,67 @@ class AppHandler(SimpleHTTPRequestHandler):
                 return
 
             uni, college = detect_university(email)
-            store = load_store()
-            user_profile = {
-                "id": "me",
-                "name": name or email.split("@")[0].replace(".", " ").title(),
-                "age": int(body.get("age") or 20),
-                "university": body.get("university") or uni,
-                "college": body.get("college") or college,
-                "major": major or "Công nghệ Thông tin",
-                "year": year,
-                "gpa": body.get("gpa") or "3.60 / 4.0",
-                "verifiedEmail": email,
-                "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
-                "photos": [
-                    "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
-                    "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80",
-                    "https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=700&q=80"
-                ],
-                "bio": body.get("bio") or f"Sinh viên {uni} đang tìm kiếm những kết nối thú vị giữa Huế và Đà Nẵng!",
-                "highlights": [
-                    f"Đã xác thực email {email.split('@')[1]}",
-                    f"Chuyên ngành: {major or 'Công nghệ Thông tin'}",
-                    "Sẵn sàng kết nối HUE ↔ UD"
-                ],
-                "interests": ["Cà phê", "Âm nhạc", "Đèo Hải Vân", "Công nghệ"],
-                "zodiac": "Thiên Bình",
-                "height": "1m70",
-                "goal": "Hẹn hò & Kết bạn"
-            }
-            store["user"] = user_profile
+            existing_acc = store.get("accounts", {}).get(email)
+            if existing_acc and existing_acc.get("user"):
+                user_profile = existing_acc["user"]
+            else:
+                user_profile = {
+                    "id": email,
+                    "name": name or email.split("@")[0].replace(".", " ").title(),
+                    "age": int(body.get("age") or 20),
+                    "university": body.get("university") or uni,
+                    "college": body.get("college") or college,
+                    "major": major or "Công nghệ Thông tin",
+                    "year": year,
+                    "gpa": body.get("gpa") or "3.60 / 4.0",
+                    "verifiedEmail": email,
+                    "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
+                    "photos": [
+                        "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
+                        "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80",
+                        "https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=700&q=80"
+                    ],
+                    "bio": body.get("bio") or f"Sinh viên {uni} đang tìm kiếm những kết nối thú vị giữa Huế và Đà Nẵng!",
+                    "highlights": [
+                        f"Đã xác thực email {email.split('@')[1]}",
+                        f"Chuyên ngành: {major or 'Công nghệ Thông tin'}",
+                        "Sẵn sàng kết nối HUE ↔ UD"
+                    ],
+                    "interests": ["Cà phê muối", "Âm nhạc", "Đèo Hải Vân", "Lập trình"],
+                    "zodiac": "Thiên Bình",
+                    "height": "1m70",
+                    "goal": "Hẹn hò & Kết bạn"
+                }
+
+            get_or_create_account(store, email, user_profile)
+            sid = secrets.token_urlsafe(24)
+            store.setdefault("sessions", {})[sid] = email
             otp_map.pop(email, None)
             OTP_STORE.pop(email, None)
             save_store(store)
-            self._send_json({"ok": True, "user": user_profile})
+            self._send_json(
+                {"ok": True, "user": user_profile},
+                set_cookie=f"haivan_sid={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+            )
             return
 
         if path == "/api/auth/logout":
             store = load_store()
-            store["user"] = None
-            save_store(store)
-            self._send_json({"ok": True})
+            cookie_header = self.headers.get("Cookie", "")
+            if cookie_header:
+                c = SimpleCookie()
+                c.load(cookie_header)
+                if "haivan_sid" in c:
+                    store.get("sessions", {}).pop(c["haivan_sid"].value, None)
+                    save_store(store)
+            self._send_json({"ok": True}, set_cookie="haivan_sid=; Path=/; Max-Age=0")
             return
 
         if path == "/api/auth/admin-login":
             store = load_store()
+            admin_email = "admin@hueuni.edu.vn"
             admin_user = {
-                "id": "me",
+                "id": admin_email,
                 "isAdmin": True,
                 "name": "Admin Test (HUE × UD)",
                 "age": 22,
@@ -652,7 +737,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                 "major": "Quản trị Hệ thống & CNTT",
                 "year": "Admin Test",
                 "gpa": "4.00 / 4.0",
-                "verifiedEmail": "admin@hueuni.edu.vn",
+                "verifiedEmail": admin_email,
                 "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
                 "photos": [
                     "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=700&q=80",
@@ -665,26 +750,34 @@ class AppHandler(SimpleHTTPRequestHandler):
                     "Truy cập đầy đủ HUE × UD",
                     "Hồ sơ mẫu để kiểm thử nhanh"
                 ],
-                "interests": ["Admin Test", "Cà phê muối", "Đèo Hải Vân", "Công nghệ"],
+                "interests": ["Cà phê muối", "Đèo Hải Vân", "Lập trình", "Guitar"],
                 "zodiac": "Thiên Bình",
                 "height": "1m75",
                 "goal": "Kiểm thử hệ thống"
             }
-            store["user"] = admin_user
+            acc = get_or_create_account(store, admin_email, admin_user)
+            sid = secrets.token_urlsafe(24)
+            store.setdefault("sessions", {})[sid] = admin_email
             save_store(store)
-            self._send_json({"ok": True, "user": admin_user})
+            self._send_json(
+                {"ok": True, "user": acc["user"]},
+                set_cookie=f"haivan_sid={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+            )
             return
 
+        store = load_store()
+        my_email = self._get_session_email(store)
+        if not my_email or my_email not in store.get("accounts", {}):
+            self._send_json({"ok": False, "error": "Chưa đăng nhập"}, 401)
+            return
+        acc = store["accounts"][my_email]
+
         if path == "/api/profile/me":
-            store = load_store()
-            if not store["user"]:
-                self._send_json({"ok": False, "error": "Chưa đăng nhập"}, 401)
-                return
             for key in ["name", "age", "university", "college", "major", "year", "gpa", "bio", "highlights", "interests", "zodiac", "height", "goal", "avatar", "photos"]:
                 if key in body:
-                    store["user"][key] = body[key]
+                    acc["user"][key] = body[key]
             save_store(store)
-            self._send_json({"ok": True, "user": store["user"]})
+            self._send_json({"ok": True, "user": acc["user"]})
             return
 
         if path == "/api/swipe":
@@ -694,31 +787,40 @@ class AppHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "Invalid swipe"}, 400)
                 return
 
-            store = load_store()
-            store["swipes"][profile_id] = action
+            acc["swipes"][profile_id] = action
             matched = False
-            profile = next((p for p in SEED_PROFILES if p["id"] == profile_id), None)
+            all_profiles = build_community_profiles(store, my_email)
+            profile = next((p for p in all_profiles if p["id"] == profile_id), None)
 
-            if action in ("like", "super") and profile and profile.get("likesYou"):
-                if profile_id not in store["matches"]:
-                    store["matches"].append(profile_id)
-                matched = True
-                if profile_id not in store["messages"]:
-                    store["messages"][profile_id] = [
-                        {
-                            "sender": profile_id,
-                            "text": f"Chào bạn! Mình là {profile['name']} bên {profile['college']} ({profile['major']}). Rất vui được match với bạn! ✨",
-                            "time": time.strftime("%H:%M")
-                        }
-                    ]
+            if action in ("like", "super") and profile:
+                if profile.get("isRealUser"):
+                    other_acc = store["accounts"].get(profile_id)
+                    other_liked = other_acc and other_acc.get("swipes", {}).get(my_email) in ("like", "super")
+                    if other_liked:
+                        matched = True
+                        if profile_id not in acc["matches"]:
+                            acc["matches"].append(profile_id)
+                        if my_email not in other_acc["matches"]:
+                            other_acc["matches"].append(my_email)
+                elif profile.get("likesYou"):
+                    matched = True
+                    if profile_id not in acc["matches"]:
+                        acc["matches"].append(profile_id)
+                    if profile_id not in acc["messages"]:
+                        acc["messages"][profile_id] = [
+                            {
+                                "sender": profile_id,
+                                "text": f"Chào bạn! Mình là {profile['name']} bên {profile['college']} ({profile['major']}). Rất vui được match với bạn! ✨",
+                                "time": time.strftime("%H:%M")
+                            }
+                        ]
 
             save_store(store)
-            self._send_json({"ok": True, "matched": matched, "matches": store["matches"], "swipes": store["swipes"]})
+            self._send_json({"ok": True, "matched": matched, "matches": acc["matches"], "swipes": acc["swipes"]})
             return
 
         if path == "/api/swipe/reset":
-            store = load_store()
-            store["swipes"] = {}
+            acc["swipes"] = {}
             save_store(store)
             self._send_json({"ok": True})
             return
@@ -730,26 +832,26 @@ class AppHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "Missing message"}, 400)
                 return
 
-            store = load_store()
-            msgs = store["messages"].setdefault(profile_id, [])
-            msgs.append({
-                "sender": "me",
-                "text": text,
-                "time": time.strftime("%H:%M")
-            })
+            msgs = acc["messages"].setdefault(profile_id, [])
+            now_str = time.strftime("%H:%M")
+            msgs.append({"sender": "me", "text": text, "time": now_str})
 
-            # Friendly auto-reply simulation if it's the user's first or second message
-            profile = next((p for p in SEED_PROFILES if p["id"] == profile_id), None)
-            if profile and len([m for m in msgs if m["sender"] == "me"]) <= 2:
-                replies = [
-                    f"Nghe hay quá! Bên {profile['university']} tuần này cũng đang mát trời lắm 🥰",
-                    f"Hôm nào rảnh tụi mình hẹn cà phê nhé, mình rành mấy quán chill ở { 'Huế' if 'Huế' in profile['university'] else 'Đà Nẵng' } lắm!"
-                ]
-                msgs.append({
-                    "sender": profile_id,
-                    "text": replies[len([m for m in msgs if m["sender"] == "me"]) - 1],
-                    "time": time.strftime("%H:%M")
-                })
+            # If messaging another real user, deliver to their inbox too!
+            if profile_id in store.get("accounts", {}):
+                other_msgs = store["accounts"][profile_id]["messages"].setdefault(my_email, [])
+                other_msgs.append({"sender": my_email, "text": text, "time": now_str})
+            else:
+                profile = next((p for p in SEED_PROFILES if p["id"] == profile_id), None)
+                if profile and len([m for m in msgs if m["sender"] == "me"]) <= 2:
+                    replies = [
+                        f"Nghe hay quá! Bên {profile['university']} tuần này cũng đang mát trời lắm 🥰",
+                        f"Hôm nào rảnh tụi mình hẹn cà phê nhé, mình rành mấy quán chill ở { 'Huế' if 'Huế' in profile['university'] else 'Đà Nẵng' } lắm!"
+                    ]
+                    msgs.append({
+                        "sender": profile_id,
+                        "text": replies[len([m for m in msgs if m["sender"] == "me"]) - 1],
+                        "time": now_str
+                    })
 
             save_store(store)
             self._send_json({"ok": True, "messages": msgs})
@@ -757,8 +859,7 @@ class AppHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/events/toggle":
             event_id = body.get("eventId")
-            store = load_store()
-            joined = store["joined_events"]
+            joined = acc["joined_events"]
             if event_id in joined:
                 joined.remove(event_id)
             else:

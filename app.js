@@ -20,8 +20,7 @@ const state = {
 
 const IS_STATIC_HOST =
   location.protocol === 'file:' ||
-  location.hostname.endsWith('github.io') ||
-  (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost');
+  location.hostname.endsWith('github.io');
 
 async function api(url, options = {}) {
   if (IS_STATIC_HOST) {
