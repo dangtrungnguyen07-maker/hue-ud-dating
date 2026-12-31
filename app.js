@@ -1,4 +1,5 @@
-import { initCampus3D, initPhoto3DInspector, CAMPUS_DATA } from '/campus3d.js';
+import { initCampus3D, initPhoto3DInspector, CAMPUS_DATA } from './campus3d.js';
+import { localApi } from './static-api.js';
 
 const state = {
   user: null,
@@ -17,16 +18,35 @@ const state = {
   pendingEmail: '',
 };
 
+const IS_STATIC_HOST =
+  location.protocol === 'file:' ||
+  location.hostname.endsWith('github.io') ||
+  (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost');
+
 async function api(url, options = {}) {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Có lỗi xảy ra');
+  if (IS_STATIC_HOST) {
+    return localApi(url, options);
   }
-  return data;
+  try {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return localApi(url, options);
+    }
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Có lỗi xảy ra');
+    }
+    return data;
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return localApi(url, options);
+    }
+    throw err;
+  }
 }
 
 function showEl(el, visible) {
