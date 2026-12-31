@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hải Vân Match • Hẹn hò Sinh viên ĐH Huế × ĐH Đà Nẵng</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            hue: '#8b5cf6',
+            danang: '#06b6d4',
+            rosebrand: '#f43f5e',
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-rose-500/30 selection:text-rose-200">
+  <!-- Background Ambient Glow -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+    <div class="absolute -top-40 -left-40 w-[520px] h-[520px] rounded-full bg-violet-600/20 blur-[120px]"></div>
+    <div class="absolute top-1/3 -right-40 w-[520px] h-[520px] rounded-full bg-cyan-500/15 blur-[130px]"></div>
+    <div class="absolute -bottom-40 left-1/3 w-[480px] h-[480px] rounded-full bg-rose-500/15 blur-[120px]"></div>
+  </div>
+
+  <!-- AUTH GATE (.edu / .edu.vn verification) -->
+  <div id="auth-screen" class="relative z-20 min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-5xl grid lg:grid-cols-2 gap-6 items-center">
+      <!-- Left Hero -->
+      <div class="space-y-6 p-2 lg:p-6">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-xs font-semibold tracking-wide text-rose-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          CHỈ DÀNH CHO SINH VIÊN XÁC THỰC .EDU
+        </div>
+        <h1 class="text-4xl lg:text-5xl font-extrabold leading-tight tracking-tight">
+          Kết nối trái tim qua <span class="bg-gradient-to-r from-violet-400 via-rose-400 to-cyan-400 bg-clip-text text-transparent">Đèo Hải Vân</span>
+        </h1>
+        <p class="text-slate-300 text-base lg:text-lg leading-relaxed">
+          Nền tảng hẹn hò & kết bạn độc quyền dành riêng cho sinh viên <strong class="text-violet-300">Đại học Huế</strong> và <strong class="text-cyan-300">Đại học Đà Nẵng</strong>. Khám phá bản đồ Campus 3D, xem ngành học, thành tích nổi bật và ghép đôi cùng tần số!
+        </p>
+        <div class="grid grid-cols-3 gap-3 pt-2">
+          <div class="glass-card p-3.5 rounded-2xl">
+            <div class="text-2xl font-extrabold text-violet-300">100%</div>
+            <div class="text-xs text-slate-400 mt-0.5">Email .edu/.edu.vn</div>
+          </div>
+          <div class="glass-card p-3.5 rounded-2xl">
+            <div class="text-2xl font-extrabold text-rose-300">3D Map</div>
+            <div class="text-xs text-slate-400 mt-0.5">Huế ↔ Đà Nẵng</div>
+          </div>
+          <div class="glass-card p-3.5 rounded-2xl">
+            <div class="text-2xl font-extrabold text-cyan-300">14+</div>
+            <div class="text-xs text-slate-400 mt-0.5">Trường thành viên</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Auth Card -->
+      <div class="glass-card rounded-3xl p-6 sm:p-8 border border-white/15 shadow-2xl">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <h2 class="text-xl font-bold">Đăng nhập Sinh viên</h2>
+            <p class="text-xs text-slate-400 mt-1">Bắt buộc xác thực OTP qua email đuôi trường (.edu / .edu.vn)</p>
+          </div>
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-500 to-rose-500 flex items-center justify-center text-xl shadow-lg">
+            🎓
+          </div>
+        </div>
+
+        <!-- Step 1: Enter .edu email -->
+        <form id="otp-request-form" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">Email trường đại học (.edu / .edu.vn)</label>
+            <input
+              id="auth-email"
+              type="email"
+              required
+              placeholder="vd: minhanh.k20@huflis.edu.vn hoặc nam@dut.udn.edu.vn"
+              class="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20 transition"
+            />
+            <div class="flex flex-wrap gap-1.5 mt-2">
+              <button type="button" data-demo-email="sv.husc@husc.edu.vn" class="demo-email-chip text-[11px] px-2.5 py-1 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/30 hover:bg-violet-500/25 transition">
+                Thử ĐH Huế (.edu.vn)
+              </button>
+              <button type="button" data-demo-email="sv.bachkhoa@dut.udn.edu.vn" class="demo-email-chip text-[11px] px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 transition">
+                Thử ĐH Đà Nẵng (.udn.edu.vn)
+              </button>
+              <button type="button" data-demo-email="test@gmail.com" class="demo-email-chip text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 border border-white/10 hover:bg-slate-700 transition">
+                Thử Gmail (bị chặn)
+              </button>
+            </div>
+          </div>
+
+          <div id="auth-error" class="hidden text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 rounded-xl p-3"></div>
+
+          <button type="submit" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-violet-600 via-rose-500 to-cyan-500 font-bold text-sm text-white shadow-lg shadow-rose-500/20 hover:opacity-95 active:scale-[0.99] transition">
+            Gửi mã xác thực OTP →
+          </button>
+
+          <div class="pt-3 border-t border-white/10">
+            <button type="button" id="admin-login-btn" class="w-full py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-bold text-amber-200 transition flex items-center justify-center gap-2">
+              <span>🛡️</span>
+              <span>Đăng nhập nhanh Admin Test (admin@hueuni.edu.vn)</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Step 2: Verify OTP & Quick Profile -->
+        <form id="otp-verify-form" class="hidden space-y-4">
+          <div id="otp-demo-banner" class="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-200 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-semibold" id="detected-uni-label">Đã nhận diện trường</div>
+              <div class="text-emerald-300/90 mt-0.5">Mã OTP Demo của bạn: <strong id="demo-otp-code" class="text-sm tracking-widest text-white">------</strong></div>
+            </div>
+            <button type="button" id="autofill-otp-btn" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/30 hover:bg-emerald-500/40 text-white font-semibold shrink-0 transition">
+              Điền nhanh
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Mã OTP (6 số)</label>
+              <input id="auth-otp" type="text" maxlength="6" required placeholder="123456" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm tracking-widest font-bold text-white focus:outline-none focus:border-emerald-400" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Năm học</label>
+              <select id="auth-year" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white focus:outline-none focus:border-rose-400">
+                <option value="Năm 1">Năm 1</option>
+                <option value="Năm 2">Năm 2</option>
+                <option value="Năm 3" selected>Năm 3</option>
+                <option value="Năm 4">Năm 4</option>
+                <option value="Năm 5+">Năm 5+</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Tên hiển thị</label>
+              <input id="auth-name" type="text" required placeholder="VD: Quang Huy" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white focus:outline-none focus:border-rose-400" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Ngành học</label>
+              <input id="auth-major" type="text" required placeholder="VD: Kỹ thuật Phần mềm" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white focus:outline-none focus:border-rose-400" />
+            </div>
+          </div>
+
+          <div id="verify-error" class="hidden text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 rounded-xl p-3"></div>
+
+          <div class="flex gap-2">
+            <button type="button" id="back-to-email-btn" class="px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold transition">
+              ← Đổi email
+            </button>
+            <button type="submit" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 font-bold text-sm text-white shadow-lg hover:opacity-95 transition">
+              Xác thực & Vào ứng dụng ✓
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP SHELL -->
+  <div id="app-screen" class="hidden relative z-10 min-h-screen flex flex-col">
+    <!-- Top Navbar -->
+    <header class="sticky top-0 z-30 border-b border-white/10 bg-slate-950/75 backdrop-blur-xl">
+      <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 via-rose-500 to-cyan-400 flex items-center justify-center font-black text-white shadow-md">
+            H×Đ
+          </div>
+          <div>
+            <div class="font-extrabold text-sm sm:text-base tracking-tight flex items-center gap-2">
+              Hải Vân Match
+              <span class="hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                ✓ .edu verified
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-400 hidden sm:block">Đại học Huế ↔ Đại học Đà Nẵng</div>
+          </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <nav class="flex items-center gap-1 sm:gap-1.5 bg-white/5 p-1 rounded-2xl border border-white/10">
+          <button data-tab="discover" class="nav-tab active px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>🔥</span><span class="hidden md:inline">Ghép đôi</span>
+          </button>
+          <button data-tab="map3d" class="nav-tab px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>🗺️</span><span class="hidden md:inline">Bản đồ 3D</span>
+          </button>
+          <button data-tab="likes" class="nav-tab px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>💘</span><span class="hidden md:inline">Ai thích bạn</span>
+            <span id="likes-badge" class="px-1.5 py-0.2 rounded-full bg-rose-500 text-[10px] font-bold text-white">0</span>
+          </button>
+          <button data-tab="chat" class="nav-tab px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>💬</span><span class="hidden md:inline">Nhắn tin</span>
+            <span id="matches-badge" class="px-1.5 py-0.2 rounded-full bg-cyan-500 text-[10px] font-bold text-slate-950">0</span>
+          </button>
+          <button data-tab="events" class="nav-tab px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>🎉</span><span class="hidden md:inline">Sự kiện</span>
+          </button>
+          <button data-tab="profile" class="nav-tab px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>👤</span><span class="hidden md:inline">Hồ sơ</span>
+          </button>
+        </nav>
+
+        <!-- User Pill & Logout -->
+        <div class="flex items-center gap-2.5">
+          <div class="hidden lg:flex flex-col items-end">
+            <span id="nav-user-name" class="text-xs font-bold text-white">Sinh viên</span>
+            <span id="nav-user-email" class="text-[10px] text-emerald-300">verified.edu.vn</span>
+          </div>
+          <img id="nav-user-avatar" src="" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-white/20 cursor-pointer" data-tab="profile" />
+          <button id="logout-btn" title="Đăng xuất" class="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 border border-white/10 transition text-xs">
+            Thoát
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+      <!-- TAB 1: DISCOVER / SWIPE MATCHING -->
+      <section id="tab-discover" class="tab-panel grid lg:grid-cols-12 gap-6 items-start">
+        <!-- Left Filters & Mini Stats -->
+        <div class="lg:col-span-4 space-y-4">
+          <div class="glass-card rounded-3xl p-5 border border-white/10 space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-sm uppercase tracking-wider text-slate-300">Bộ lọc Ghép đôi</h3>
+              <button id="reset-swipes-btn" class="text-xs text-cyan-400 hover:underline">Xem lại tất cả</button>
+            </div>
+
+            <div>
+              <label class="text-xs text-slate-400 block mb-1.5">Trường Đại học</label>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button data-uni-filter="all" class="uni-filter-btn active px-2.5 py-2 rounded-xl text-xs font-semibold border border-white/10 transition">Tất cả</button>
+                <button data-uni-filter="Đại học Huế" class="uni-filter-btn px-2.5 py-2 rounded-xl text-xs font-semibold border border-white/10 transition">ĐH Huế</button>
+                <button data-uni-filter="Đại học Đà Nẵng" class="uni-filter-btn px-2.5 py-2 rounded-xl text-xs font-semibold border border-white/10 transition">ĐH Đà Nẵng</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="text-xs text-slate-400 block mb-1.5">Tìm theo ngành học / sở thích</label>
+              <input id="discover-search" type="text" placeholder="VD: CNTT, Y khoa, Cà phê muối..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/70 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-400" />
+            </div>
+
+            <div class="pt-2 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
+              <span>Chế độ kết nối liên trường</span>
+              <span class="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 font-semibold">HUE ↔ UD</span>
+            </div>
+          </div>
+
+          <!-- Quick 3D Map Teaser -->
+          <div class="glass-card rounded-3xl p-5 border border-white/10 bg-gradient-to-br from-violet-950/50 to-cyan-950/40">
+            <div class="flex items-center gap-3 mb-2">
+              <span class="text-2xl">🗺️</span>
+              <div>
+                <h4 class="font-bold text-sm">Khám phá Campus 3D</h4>
+                <p class="text-xs text-slate-400">Xem vị trí các trường ĐH Huế & ĐH Đà Nẵng</p>
+              </div>
+            </div>
+            <button data-tab="map3d" class="mt-2 w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold transition">
+              Mở sơ đồ 3D Huế – Đà Nẵng →
+            </button>
+          </div>
+        </div>
+
+        <!-- Center/Right Swipe Card Deck -->
+        <div class="lg:col-span-8 flex flex-col items-center">
+          <div id="swipe-deck-container" class="w-full max-w-md relative">
+            <!-- Card injected by JS -->
+          </div>
+
+          <!-- Action Buttons -->
+          <div id="swipe-actions" class="flex items-center justify-center gap-4 mt-5">
+            <button id="btn-pass" title="Bỏ qua" class="w-14 h-14 rounded-full bg-slate-900 border border-white/15 text-rose-400 hover:bg-rose-500/20 hover:scale-110 active:scale-95 transition flex items-center justify-center text-2xl shadow-xl">
+              ✕
+            </button>
+            <button id="btn-super" title="Siêu thích" class="w-12 h-12 rounded-full bg-slate-900 border border-cyan-400/40 text-cyan-400 hover:bg-cyan-500/20 hover:scale-110 active:scale-95 transition flex items-center justify-center text-xl shadow-xl">
+              ★
+            </button>
+            <button id="btn-like" title="Thích" class="w-14 h-14 rounded-full bg-gradient-to-br from-rose-500 to-violet-600 text-white hover:scale-110 active:scale-95 transition flex items-center justify-center text-2xl shadow-xl shadow-rose-500/30">
+              ♥
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 3D CAMPUS MAP -->
+      <section id="tab-map3d" class="tab-panel hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-extrabold flex items-center gap-2">
+              Bản đồ 3D từ Hình ảnh Các Trường (Huế × Đà Nẵng)
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Kéo xoay 360°, cuộn zoom, nhấp vào tòa nhà hoặc ảnh trường để dựng khối nổi 3D & xem sinh viên.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- 3D Mode Switch -->
+            <div class="flex items-center bg-white/5 p-1 rounded-xl border border-white/10 mr-1">
+              <button data-map-mode="building" class="map-mode-btn active px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/30 text-white transition">
+                🏛️ Tòa nhà Ảnh 3D
+              </button>
+              <button data-map-mode="relief" class="map-mode-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-300 hover:text-white transition">
+                ⛰️ Khối Nổi 3D từ Ảnh
+              </button>
+            </div>
+            <button data-cam="overview" class="cam-btn active px-3 py-2 rounded-xl text-xs font-semibold bg-white/10 border border-white/15 hover:bg-white/20 transition">
+              🏔️ Toàn cảnh
+            </button>
+            <button data-cam="hue" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold bg-violet-500/20 text-violet-200 border border-violet-500/30 hover:bg-violet-500/30 transition">
+              💜 ĐH Huế
+            </button>
+            <button data-cam="danang" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 hover:bg-cyan-500/30 transition">
+              🩵 ĐH Đà Nẵng
+            </button>
+          </div>
+        </div>
+
+        <!-- Campus Photo Strip Selector -->
+        <div id="campus-photo-strip" class="flex gap-2.5 overflow-x-auto pb-1">
+          <!-- Populated by JS -->
+        </div>
+
+        <div class="grid lg:grid-cols-12 gap-4">
+          <!-- 3D Canvas Container -->
+          <div class="lg:col-span-8 relative rounded-3xl overflow-hidden border border-white/15 bg-slate-900/90 h-[560px] shadow-2xl">
+            <div id="campus-3d-canvas" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+            <!-- Hover Tooltip with Photo -->
+            <div id="campus-tooltip" class="hidden pointer-events-none absolute top-4 left-4 glass-card p-3 rounded-2xl border border-white/20 max-w-xs shadow-xl flex items-center gap-3">
+              <img id="tooltip-img" src="" class="w-14 h-14 rounded-xl object-cover shrink-0 border border-white/20" />
+              <div class="min-w-0">
+                <div id="tooltip-uni" class="text-[10px] font-bold uppercase tracking-wider text-cyan-300"></div>
+                <div id="tooltip-name" class="text-xs font-extrabold text-white mt-0.5 truncate"></div>
+                <div id="tooltip-desc" class="text-[11px] text-slate-300 mt-0.5 line-clamp-2"></div>
+              </div>
+            </div>
+
+            <!-- Legend -->
+            <div class="absolute bottom-4 left-4 flex flex-wrap gap-2 pointer-events-none">
+              <span class="px-2.5 py-1 rounded-lg bg-slate-950/75 border border-violet-500/40 text-[11px] text-violet-200 backdrop-blur-md">■ Cụm ĐH Huế & Sông Hương</span>
+              <span class="px-2.5 py-1 rounded-lg bg-slate-950/75 border border-amber-400/40 text-[11px] text-amber-200 backdrop-blur-md">▲ Đèo Hải Vân</span>
+              <span class="px-2.5 py-1 rounded-lg bg-slate-950/75 border border-cyan-500/40 text-[11px] text-cyan-200 backdrop-blur-md">■ Cụm ĐH Đà Nẵng & Cầu Rồng</span>
+            </div>
+          </div>
+
+          <!-- Selected Campus Sidebar + Image-to-3D Relief Viewer -->
+          <div class="lg:col-span-4 glass-card rounded-3xl p-4 border border-white/15 flex flex-col h-[560px]">
+            <div id="campus-sidebar-header" class="pb-3 border-b border-white/10 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-rose-300">Mô hình 3D từ Ảnh trường</span>
+                <label class="cursor-pointer px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-[11px] font-bold text-cyan-200 transition">
+                  📷 Tải ảnh trường mới
+                  <input id="custom-campus-upload" type="file" accept="image/*" class="hidden" />
+                </label>
+              </div>
+
+              <!-- Mini 3D Photo Relief Inspector -->
+              <div id="campus-photo-3d-inspector" class="w-full h-[180px] rounded-2xl overflow-hidden border border-white/15 bg-slate-950 relative"></div>
+
+              <div class="flex items-center gap-2 text-[11px] text-slate-300">
+                <span class="shrink-0">Độ nổi 3D:</span>
+                <input id="relief-depth-slider" type="range" min="0.1" max="2.5" step="0.1" value="0.8" class="w-full accent-rose-500" />
+              </div>
+
+              <div>
+                <h3 id="selected-campus-title" class="text-base font-extrabold">Chọn một trường trên bản đồ</h3>
+                <p id="selected-campus-sub" class="text-[11px] text-slate-400 mt-0.5 line-clamp-2">Nhấp vào khối nhà hoặc ảnh để xem chi tiết & sinh viên.</p>
+              </div>
+            </div>
+            <div id="campus-student-list" class="flex-1 overflow-y-auto py-3 space-y-2.5 pr-1">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: LIKES YOU -->
+      <section id="tab-likes" class="tab-panel hidden space-y-5">
+        <div>
+          <h2 class="text-xl font-extrabold">Ai đã thích bạn 💘</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Những sinh viên từ ĐH Huế & ĐH Đà Nẵng đã thả tim hồ sơ của bạn. Nhấn Thích lại để Match ngay!</p>
+        </div>
+        <div id="likes-grid" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Populated by JS -->
+        </div>
+      </section>
+
+      <!-- TAB 4: CHAT & MATCHES -->
+      <section id="tab-chat" class="tab-panel hidden">
+        <div class="grid lg:grid-cols-12 gap-4 h-[600px]">
+          <!-- Match List -->
+          <div class="lg:col-span-4 glass-card rounded-3xl border border-white/15 p-4 flex flex-col">
+            <h3 class="font-bold text-sm mb-3">Danh sách đã Match</h3>
+            <div id="match-list" class="flex-1 overflow-y-auto space-y-2 pr-1">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Chat Window -->
+          <div class="lg:col-span-8 glass-card rounded-3xl border border-white/15 flex flex-col overflow-hidden">
+            <div id="chat-header" class="p-4 border-b border-white/10 flex items-center justify-between bg-white/5">
+              <div class="text-sm text-slate-400">Chọn một người bạn đã Match để bắt đầu trò chuyện</div>
+            </div>
+            <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3">
+              <!-- Messages -->
+            </div>
+            <!-- Icebreakers -->
+            <div id="chat-icebreakers" class="hidden px-4 py-2 border-t border-white/10 flex gap-2 overflow-x-auto">
+              <button class="icebreaker-chip shrink-0 text-[11px] px-3 py-1.5 rounded-full bg-violet-500/15 text-violet-200 border border-violet-500/30 hover:bg-violet-500/25 transition">
+                ☕ Cà phê muối Huế hay trà sữa ĐN?
+              </button>
+              <button class="icebreaker-chip shrink-0 text-[11px] px-3 py-1.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 hover:bg-cyan-500/25 transition">
+                🚂 Cuối tuần đi tàu qua đèo Hải Vân không?
+              </button>
+              <button class="icebreaker-chip shrink-0 text-[11px] px-3 py-1.5 rounded-full bg-rose-500/15 text-rose-200 border border-rose-500/30 hover:bg-rose-500/25 transition">
+                📚 Ngành cậu học có nhiều deadline không?
+              </button>
+            </div>
+            <form id="chat-form" class="p-3 border-t border-white/10 flex gap-2 bg-slate-950/40">
+              <input id="chat-input" type="text" disabled placeholder="Nhắn gì đó thật dễ thương..." class="flex-1 px-4 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50" />
+              <button id="chat-send-btn" type="submit" disabled class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-cyan-500 font-bold text-sm text-white disabled:opacity-40 transition">
+                Gửi
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: CAMPUS EVENTS -->
+      <section id="tab-events" class="tab-panel hidden space-y-5">
+        <div>
+          <h2 class="text-xl font-extrabold">Sự kiện & Hẹn hò Nhóm HUE × UD 🎉</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Tham gia các hoạt động giao lưu offline giữa sinh viên Đại học Huế và Đại học Đà Nẵng.</p>
+        </div>
+        <div id="events-grid" class="grid md:grid-cols-3 gap-4">
+          <!-- Populated by JS -->
+        </div>
+      </section>
+
+      <!-- TAB 6: MY PROFILE & EDITOR -->
+      <section id="tab-profile" class="tab-panel hidden">
+        <div class="grid lg:grid-cols-12 gap-6">
+          <!-- Profile Preview Card -->
+          <div class="lg:col-span-5">
+            <div id="my-profile-preview" class="glass-card rounded-3xl overflow-hidden border border-white/15 shadow-2xl">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Edit Profile Form -->
+          <div class="lg:col-span-7 glass-card rounded-3xl p-6 border border-white/15">
+            <h3 class="text-lg font-extrabold mb-1">Chỉnh sửa Trang cá nhân & Thông tin nổi bật</h3>
+            <p class="text-xs text-slate-400 mb-5">Cập nhật ngành học, GPA/thành tích và sở thích để tăng tỷ lệ ghép đôi.</p>
+            <form id="edit-profile-form" class="space-y-4">
+              <div class="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">Tên hiển thị</label>
+                  <input id="edit-name" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">Tuổi</label>
+                  <input id="edit-age" type="number" min="18" max="30" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+                </div>
+              </div>
+
+              <div class="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">Ngành học</label>
+                  <input id="edit-major" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">Năm học / Khóa</label>
+                  <input id="edit-year" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+                </div>
+              </div>
+
+              <div class="grid sm:grid-cols-3 gap-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">GPA / Thành tích</label>
+                  <input id="edit-gpa" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">Chiều cao</label>
+                  <input id="edit-height" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">Mục tiêu</label>
+                  <input id="edit-goal" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Giới thiệu bản thân (Bio)</label>
+                <textarea id="edit-bio" rows="3" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white"></textarea>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Thông tin nổi bật (mỗi dòng 1 ý)</label>
+                <textarea id="edit-highlights" rows="3" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white"></textarea>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Sở thích (cách nhau bằng dấu phẩy)</label>
+                <input id="edit-interests" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-sm text-white" />
+              </div>
+
+              <div class="flex items-center justify-between pt-2">
+                <span id="save-profile-status" class="text-xs text-emerald-400 font-semibold"></span>
+                <button type="submit" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-rose-500 font-bold text-sm text-white shadow-lg hover:opacity-95 transition">
+                  Lưu thay đổi
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- PROFILE DETAIL MODAL -->
+  <div id="profile-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div id="profile-modal-body" class="glass-card rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-white/20 shadow-2xl relative">
+      <!-- Populated by JS -->
+    </div>
+  </div>
+
+  <!-- MATCH CELEBRATION MODAL -->
+  <div id="match-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-lg flex items-center justify-center p-4">
+    <div class="glass-card rounded-3xl max-w-md w-full p-8 text-center border border-rose-500/40 shadow-2xl space-y-5 animate-pop">
+      <div class="text-4xl">✨💘✨</div>
+      <h2 class="text-3xl font-extrabold bg-gradient-to-r from-violet-300 via-rose-400 to-cyan-300 bg-clip-text text-transparent">
+        It's a Match!
+      </h2>
+      <p id="match-modal-text" class="text-sm text-slate-300"></p>
+      <div class="flex items-center justify-center gap-4 py-2">
+        <img id="match-me-img" src="" class="w-20 h-20 rounded-full object-cover border-2 border-violet-400 shadow-lg" />
+        <span class="text-2xl text-rose-400">♥</span>
+        <img id="match-other-img" src="" class="w-20 h-20 rounded-full object-cover border-2 border-cyan-400 shadow-lg" />
+      </div>
+      <div class="flex gap-3 pt-2">
+        <button id="match-keep-swiping" class="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-semibold transition">
+          Quẹt tiếp
+        </button>
+        <button id="match-go-chat" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-rose-500 to-cyan-500 text-sm font-bold text-white shadow-lg transition">
+          Nhắn tin ngay 💬
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

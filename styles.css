@@ -1,0 +1,84 @@
+.glass-card {
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.nav-tab {
+  color: #94a3b8;
+}
+.nav-tab:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.06);
+}
+.nav-tab.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.38), rgba(244, 63, 94, 0.35));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.uni-filter-btn {
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+}
+.uni-filter-btn.active {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(6, 182, 212, 0.35));
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.cam-btn.active {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop {
+  animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes swipeOutRight {
+  to {
+    opacity: 0;
+    transform: translateX(130px) rotate(12deg);
+  }
+}
+
+@keyframes swipeOutLeft {
+  to {
+    opacity: 0;
+    transform: translateX(-130px) rotate(-12deg);
+  }
+}
+
+.swipe-right {
+  animation: swipeOutRight 0.28s ease-out forwards;
+}
+
+.swipe-left {
+  animation: swipeOutLeft 0.28s ease-out forwards;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
